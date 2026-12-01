@@ -134,6 +134,7 @@ export class PublicRegistrationController {
       longitude: dto.longitude,
       imageBuffer: file?.buffer,
       indexNumber: dto.indexNumber,
+      attendanceCode: dto.attendanceCode,
     });
   }
 
