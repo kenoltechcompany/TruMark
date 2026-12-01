@@ -310,8 +310,8 @@ export class CourseRepController {
   // ── Attendance ──
 
   @Get('sessions/:sessionId/attendance')
-  getAttendance(@Param('sessionId') sessionId: string) {
-    return this.courseRepService.getAttendance(sessionId);
+  getAttendance(@Req() req: any, @Param('sessionId') sessionId: string) {
+    return this.courseRepService.getAttendance(req.user.id, sessionId);
   }
 
   @Post('sessions/:sessionId/attendance/manual')

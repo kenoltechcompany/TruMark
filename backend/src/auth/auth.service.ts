@@ -94,8 +94,8 @@ export class AuthService {
     oldPass: string,
     newPass: string,
   ) {
-    if (!newPass || newPass.length < 6) {
-      throw new BadRequestException('New password must be at least 6 characters long.');
+    if (!newPass || newPass.length < 8) {
+      throw new BadRequestException('New password must be at least 8 characters long.');
     }
 
     if (role === 'ADMIN') {

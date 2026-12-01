@@ -44,11 +44,13 @@ export class ClassesController {
   }
 
   @Get()
+  @UseGuards(AdminRoleGuard)
   findAll() {
     return this.classesService.findAll();
   }
 
   @Get(':id')
+  @UseGuards(AdminRoleGuard)
   findOne(@Param('id') id: string) {
     return this.classesService.findOne(id);
   }

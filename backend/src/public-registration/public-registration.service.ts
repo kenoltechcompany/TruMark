@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { readFileSync, existsSync } from 'fs';
+import { deleteLocalFiles } from '../utils/file-cleanup.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { FaceRecognitionService } from '../face-recognition/face-recognition.service';
 
@@ -90,10 +91,24 @@ export class PublicRegistrationService {
       where: { indexNumber: { equals: cleanIndexNumber, mode: 'insensitive' } },
     });
 
+    if (existing && existing.classId !== classId) {
+      deleteLocalFiles(imagePaths);
+      throw new ForbiddenException(
+        'This Index Number is already registered in another class. Contact your Course Rep or Administrator.',
+      );
+    }
+
+    if (existing && existing.isCourseRep && existing.azurePersonId) {
+      deleteLocalFiles(imagePaths);
+      throw new ForbiddenException(
+        'Course Representative facial profiles cannot be overwritten via the public link. Contact an Administrator.',
+      );
+    }
+
     // Extract facial embedding (InsightFace) or enroll face_token (Face++)
     let faceEmbedding: number[] = [];
     let azurePersonId: string | null = null;
-    const persistedImagePaths = [...imagePaths];
+    const persistedImagePaths: string[] = [];
     try {
       const buffers: Buffer[] = [];
       for (const p of imagePaths) {
@@ -116,6 +131,8 @@ export class PublicRegistrationService {
       }
     } catch (err: any) {
       this.logger.warn(`Could not process facial biometrics during registration: ${err.message}`);
+    } finally {
+      deleteLocalFiles(imagePaths);
     }
 
     // Never silently succeed or overwrite an existing working face profile if Face++ detected 0 faces

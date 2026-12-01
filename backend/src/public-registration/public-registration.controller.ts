@@ -9,10 +9,13 @@ import {
   UploadedFiles,
   UploadedFile,
   BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
+import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
+import { AdminOrCourseRepRoleGuard } from '../guards/admin-or-course-rep-role.guard';
 import { PublicRegistrationService } from './public-registration.service';
 import { IsString, MinLength, IsNumber, IsOptional } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -71,6 +74,7 @@ export class PublicRegistrationController {
   }
 
   @Get('classes/:id/registration-status')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   checkStatus(@Param('id') id: string) {
     return this.service.checkRegistrationStatus(id);
   }
@@ -111,6 +115,7 @@ export class PublicRegistrationController {
   }
 
   @Get('sessions/:id')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   getSession(@Param('id') id: string) {
     return this.service.getSession(id);
   }
@@ -139,6 +144,7 @@ export class PublicRegistrationController {
   }
 
   @Post('face-test/detect')
+  @UseGuards(AuthGuard('jwt'), AdminOrCourseRepRoleGuard)
   @Throttle({ default: { limit: 15, ttl: 60000 } })
   @UseInterceptors(
     FileInterceptor('image', {
@@ -152,6 +158,7 @@ export class PublicRegistrationController {
   }
 
   @Post('face-test/compare')
+  @UseGuards(AuthGuard('jwt'), AdminOrCourseRepRoleGuard)
   @Throttle({ default: { limit: 15, ttl: 60000 } })
   @UseInterceptors(
     FileInterceptor('image', {

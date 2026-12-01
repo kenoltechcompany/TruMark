@@ -79,7 +79,7 @@ export default function App() {
             <Route path="/public/register/:classId" element={<PublicRegistrationPage />} />
             <Route path="/check-in" element={<PublicCheckInPage />} />
             <Route path="/check-in/:sessionId" element={<PublicCheckInPage />} />
-            <Route path="/face-test" element={<FaceTestPage />} />
+            <Route path="/face-test" element={<ProtectedRoute><FaceTestPage /></ProtectedRoute>} />
 
             {/* Admin routes */}
             <Route

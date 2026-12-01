@@ -700,7 +700,7 @@ export default function PublicCheckInPage() {
                       <span className="font-bold text-[#0969DA]">
                         Online Class Session — GPS Not Required
                       </span>
-                      {session?.meetingUrl && (
+                      {session?.meetingUrl && /^https?:\/\//i.test(session.meetingUrl) && (
                         <a
                           href={session.meetingUrl}
                           target="_blank"

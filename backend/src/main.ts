@@ -4,6 +4,7 @@ try {
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import helmet from 'helmet';
+import { json, urlencoded } from 'express';
 import { existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { AppModule } from './app.module';
@@ -15,6 +16,9 @@ async function bootstrap() {
   // Trust proxy for reverse proxies, Docker, Nginx, and cloud load balancers
   const expressApp = app.getHttpAdapter().getInstance();
   expressApp.set('trust proxy', 1);
+  expressApp.disable('x-powered-by');
+  app.use(json({ limit: '1mb' }));
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
 
   // Ensure uploads directory exists on disk for biometric images
   const uploadsDir = join(process.cwd(), 'uploads');
@@ -44,13 +48,21 @@ async function bootstrap() {
         'http://localhost:4000',
       ];
 
+  const trustedPlatformPattern =
+    /^https:\/\/[a-z0-9-]+\.(vercel\.app|netlify\.app|onrender\.com)$/i;
+  const localhostPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
   app.enableCors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (such as mobile apps, curl, Postman)
-      if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        localhostPattern.test(origin) ||
+        trustedPlatformPattern.test(origin)
+      ) {
         callback(null, true);
       } else {
-        callback(null, true); // Permissive in self-hosted federated instances
+        callback(new Error(`Origin not allowed by CORS: ${origin}`), false);
       }
     },
     credentials: true,

@@ -314,6 +314,27 @@ export class CourseRepService {
   /**
    * Creates a new session for the CourseRep's class with double-booking prevention.
    */
+  private validateMeetingUrl(rawUrl?: string): string | null {
+    const trimmed = (rawUrl || '').trim();
+    if (!trimmed) return null;
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new BadRequestException('Meeting link must be a valid https:// URL.');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new BadRequestException('Meeting link must start with https:// or http://.');
+    }
+    return parsed.toString();
+  }
+
+  private sanitizeCsvCell(value: unknown): string {
+    const str = String(value ?? '');
+    const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  }
+
   private generateSixDigitCode(): string {
     return String(Math.floor(100000 + Math.random() * 900000));
   }
@@ -368,7 +389,7 @@ export class CourseRepService {
       data: {
         name: data.name,
         mode,
-        meetingUrl: mode === 'ONLINE' ? (data.meetingUrl?.trim() || null) : null,
+        meetingUrl: mode === 'ONLINE' ? this.validateMeetingUrl(data.meetingUrl) : null,
         attendanceCode,
         startTime: start,
         endTime: end,
@@ -444,7 +465,7 @@ export class CourseRepService {
     if (data.name) updateData.name = data.name;
     if (targetMode === 'ONLINE') {
       updateData.classroomId = null;
-      if (data.meetingUrl !== undefined) updateData.meetingUrl = data.meetingUrl.trim() || null;
+      if (data.meetingUrl !== undefined) updateData.meetingUrl = this.validateMeetingUrl(data.meetingUrl);
       if (!existing.attendanceCode) updateData.attendanceCode = this.generateSixDigitCode();
     } else {
       if (data.classroomId) updateData.classroomId = data.classroomId;
@@ -598,7 +619,8 @@ export class CourseRepService {
     return { synced: updated.length };
   }
 
-  async getAttendance(sessionId: string) {
+  async getAttendance(repId: string, sessionId: string) {
+    await this.getSession(repId, sessionId);
     return this.prisma.attendanceRecord.findMany({
       where: { sessionId },
       include: {
@@ -652,16 +674,16 @@ export class CourseRepService {
       const record = attendanceMap.get(student.id);
       if (record) {
         rows.push([
-          `"${student.fullName}"`,
-          `"${student.indexNumber}"`,
+          this.sanitizeCsvCell(student.fullName),
+          this.sanitizeCsvCell(student.indexNumber),
           'Present',
-          `"${record.createdAt.toISOString()}"`,
+          this.sanitizeCsvCell(record.createdAt.toISOString()),
           `${Math.round(record.confidence * 100)}%`,
         ]);
       } else {
         rows.push([
-          `"${student.fullName}"`,
-          `"${student.indexNumber}"`,
+          this.sanitizeCsvCell(student.fullName),
+          this.sanitizeCsvCell(student.indexNumber),
           'Absent',
           '-',
           '-',
