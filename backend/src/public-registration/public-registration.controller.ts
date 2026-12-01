@@ -41,6 +41,10 @@ export class CheckInDto {
   @IsOptional()
   @IsString()
   indexNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  attendanceCode?: string;
 }
 
 const imageFileFilter = (

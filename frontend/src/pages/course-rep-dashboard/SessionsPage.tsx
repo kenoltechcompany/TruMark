@@ -29,9 +29,12 @@ interface Classroom {
 interface Session {
   id: string;
   name: string;
+  mode?: 'IN_PERSON' | 'ONLINE';
+  meetingUrl?: string | null;
+  attendanceCode?: string | null;
   startTime: string;
   endTime: string;
-  classroomId: string;
+  classroomId: string | null;
   classroom: { name: string } | null;
   isLocked?: boolean;
   createdAt: string;
@@ -65,6 +68,8 @@ export default function SessionsPage() {
   const [name, setName] = useState('');
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
+  const [mode, setMode] = useState<'IN_PERSON' | 'ONLINE'>('IN_PERSON');
+  const [meetingUrl, setMeetingUrl] = useState('');
   const [classroomId, setClassroomId] = useState('');
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
   const [createError, setCreateError] = useState('');
@@ -103,14 +108,18 @@ export default function SessionsPage() {
   const createMutation = useMutation({
     mutationFn: (data: {
       name: string;
+      mode: 'IN_PERSON' | 'ONLINE';
       startTime: string;
       endTime: string;
-      classroomId: string;
+      classroomId?: string;
+      meetingUrl?: string;
     }) => apiClient.post('/course-rep/sessions', data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['my-sessions'] });
       setShowForm(false);
       setName('');
+      setMode('IN_PERSON');
+      setMeetingUrl('');
       setStartTime('');
       setEndTime('');
       setClassroomId('');
@@ -125,6 +134,22 @@ export default function SessionsPage() {
     mutationFn: (sessionId: string) =>
       apiClient.delete(`/course-rep/sessions/${sessionId}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['my-sessions'] }),
+  });
+
+  const rotateCodeMutation = useMutation({
+    mutationFn: (sessionId: string) =>
+      apiClient
+        .patch<{ id: string; attendanceCode: string }>(`/course-rep/sessions/${sessionId}/rotate-code`)
+        .then((r) => r.data),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['my-sessions'] });
+      setQrModalSession((prev) =>
+        prev && prev.id === updated.id ? { ...prev, attendanceCode: updated.attendanceCode } : prev,
+      );
+    },
+    onError: (err: any) => {
+      alert(err.response?.data?.message || 'Failed to rotate PIN.');
+    },
   });
 
   const toggleLockMutation = useMutation({
@@ -172,14 +197,19 @@ export default function SessionsPage() {
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError('');
-    if (!name.trim() || !startTime || !endTime || !classroomId) {
-      setCreateError('All fields are required.');
+    if (!name.trim() || !startTime || !endTime || (mode === 'IN_PERSON' && !classroomId)) {
+      setCreateError(
+        mode === 'ONLINE'
+          ? 'Session name, start time, and end time are required.'
+          : 'All fields including classroom are required.',
+      );
       return;
     }
 
     createMutation.mutate({
       name: name.trim(),
-      classroomId,
+      mode,
+      ...(mode === 'IN_PERSON' ? { classroomId } : { meetingUrl: meetingUrl.trim() || undefined }),
       startTime: new Date(startTime).toISOString(),
       endTime: new Date(endTime).toISOString(),
     });
@@ -307,6 +337,37 @@ export default function SessionsPage() {
           )}
 
           <form onSubmit={handleCreateSubmit} className="space-y-4">
+            {/* Session Mode Switch: In-Person vs Online Class */}
+            <div>
+              <label className="block text-xs font-semibold text-[#1F2328] mb-1.5">
+                Session Mode
+              </label>
+              <div className="neu-track grid grid-cols-2 w-full sm:w-80 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMode('IN_PERSON')}
+                  className={`neu-tab py-1.5 px-3 font-semibold cursor-pointer ${
+                    mode === 'IN_PERSON' ? 'active text-[#0969DA]' : ''
+                  }`}
+                >
+                  In-Person (GPS Venue)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('ONLINE')}
+                  className={`neu-tab py-1.5 px-3 font-semibold cursor-pointer ${
+                    mode === 'ONLINE' ? 'active text-[#0969DA]' : ''
+                  }`}
+                >
+                  Online (Zoom / Meet)
+                </button>
+              </div>
+              {mode === 'ONLINE' && (
+                <p className="text-[11px] text-[#0969DA] mt-1.5">
+                  GPS geofencing is automatically disabled. A 6-digit Live Attendance PIN will be generated for you to display on your Zoom/Meet screen.
+                </p>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-[#1F2328] mb-1.5">
@@ -792,9 +853,13 @@ export default function SessionsPage() {
 function QrCodeModal({
   session,
   onClose,
+  onRotateCode,
+  isRotating,
 }: {
   session: Session;
   onClose: () => void;
+  onRotateCode?: () => void;
+  isRotating?: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<'web' | 'mobile'>('web');
   const [copiedWeb, setCopiedWeb] = useState(false);
@@ -858,6 +923,28 @@ function QrCodeModal({
             ? 'Students scan with their phone camera to open Web Attendance in browser.'
             : 'Students scan directly inside the TruMark Mobile Application.'}
         </p>
+
+        {/* Prominent Live 6-Digit Attendance PIN for Online Classes */}
+        {session.mode === 'ONLINE' && session.attendanceCode && (
+          <div className="clay-success-card p-3 mb-4 text-center">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-[#1F883D]">
+              Live Online Class PIN (Flash on Zoom / Meet Screen)
+            </div>
+            <div className="font-mono text-3xl font-extrabold tracking-[0.25em] text-[#1F2328] my-1.5 select-all">
+              {session.attendanceCode}
+            </div>
+            {onRotateCode && (
+              <button
+                type="button"
+                disabled={isRotating}
+                onClick={onRotateCode}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0969DA] hover:underline disabled:opacity-50 cursor-pointer"
+              >
+                <span>{isRotating ? 'Rotating...' : 'Rotate PIN'}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Pure Client-Side Zero-Network SVG Rendering */}
         <div className="inline-block p-4 bg-white border border-[#D0D7DE] rounded-xl shadow-xs mb-4">

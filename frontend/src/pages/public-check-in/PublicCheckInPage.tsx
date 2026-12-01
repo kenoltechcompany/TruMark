@@ -23,6 +23,9 @@ import apiClient from '../../api/client';
 interface SessionData {
   id: string;
   name: string;
+  mode?: 'IN_PERSON' | 'ONLINE';
+  meetingUrl?: string | null;
+  requiresAttendanceCode?: boolean;
   startTime: string;
   endTime: string;
   className: string;
@@ -31,7 +34,7 @@ interface SessionData {
     gpsLatitude: number;
     gpsLongitude: number;
     radiusMeters: number;
-  };
+  } | null;
   isLocked?: boolean;
   isActive: boolean;
   enableBiometricValidation?: boolean;
@@ -87,6 +90,7 @@ export default function PublicCheckInPage() {
       return '';
     }
   });
+  const [attendanceCode, setAttendanceCode] = useState('');
 
   // Hands-free Auto-Capture states (oval stays red until face is centered, turns green for 4s then captures)
   const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(true);
@@ -127,8 +131,12 @@ export default function PublicCheckInPage() {
   }, [paramSessionId, fetchSession]);
 
   // Determine policy flags
+  const isOnlineSession = session?.mode === 'ONLINE';
+  const requiresPin = Boolean(isOnlineSession && session?.requiresAttendanceCode);
   const isBiometricActive = session?.enableBiometricValidation !== false;
-  const isGeofenceActive = session?.enableGeofencing !== false;
+  const isGeofenceActive = !isOnlineSession && session?.enableGeofencing !== false;
+  const isStep1Complete =
+    Boolean(indexNumber.trim()) && (!requiresPin || attendanceCode.trim().length >= 4);
 
   // Start Geolocation
   const requestLocation = useCallback(() => {
@@ -237,7 +245,7 @@ export default function PublicCheckInPage() {
       session.classroomBoundaries.gpsLongitude,
     );
     // 5m grace drift
-    isWithinGeofence = distanceToClassroom <= session.classroomBoundaries.radiusMeters + 5;
+    isWithinGeofence = distanceToClassroom <= (session.classroomBoundaries?.radiusMeters ?? 0) + 5;
   }
 
   // Capture & Check-In
@@ -256,7 +264,7 @@ export default function PublicCheckInPage() {
       if (!isWithinGeofence) {
         setSubmitError(
           `Outside classroom boundary. You are ${Math.round(distanceToClassroom ?? 0)}m away (max ${
-            session.classroomBoundaries.radiusMeters + 5
+            (session.classroomBoundaries?.radiusMeters ?? 0) + 5
           }m).`,
         );
         return;
@@ -291,9 +299,16 @@ export default function PublicCheckInPage() {
         setSubmitError('Please enter your Student Index Number first before scanning your face.');
         return;
       }
+      if (requiresPin && !attendanceCode.trim()) {
+        setSubmitError('Please enter the 6-digit Live Class PIN shared on your online class screen.');
+        return;
+      }
 
       if (indexNumber.trim()) {
         formData.append('indexNumber', indexNumber.trim());
+      }
+      if (attendanceCode.trim()) {
+        formData.append('attendanceCode', attendanceCode.trim());
       }
 
       const video = videoRef.current;
@@ -357,6 +372,8 @@ export default function PublicCheckInPage() {
     isBiometricActive,
     cameraStatus,
     indexNumber,
+    requiresPin,
+    attendanceCode,
   ]);
 
   // Real-time face-in-oval alignment: red until face is centered inside oval, green -> 4s hold -> auto-capture
@@ -364,7 +381,7 @@ export default function PublicCheckInPage() {
     Boolean(session?.isActive) &&
     !checkInResult &&
     isBiometricActive &&
-    Boolean(indexNumber.trim()) &&
+    isStep1Complete &&
     cameraStatus === 'ready' &&
     (!isGeofenceActive || (locationStatus === 'ready' && isWithinGeofence)) &&
     !isSubmitting &&
@@ -675,31 +692,81 @@ export default function PublicCheckInPage() {
                 </div>
               )}
 
-              {/* Step 1: Student Index Number Input for Instant 1:1 Face Verification */}
+              {/* Step 1: Student Index Number (+ Live Class PIN for Online Sessions) */}
               {isBiometricActive && (
-                <div className="bg-white border border-[#D0D7DE] rounded-xl p-3.5 sm:p-4 shadow-xs">
-                  <label
-                    htmlFor="checkin-index-number"
-                    className="block text-xs font-bold uppercase tracking-wider text-[#1F2328] mb-1.5"
-                  >
-                    Step 1 — Student Index Number
-                  </label>
-                  <input
-                    ref={indexInputRef}
-                    id="checkin-index-number"
-                    type="text"
-                    value={indexNumber}
-                    onChange={(e) => {
-                      setIndexNumber(e.target.value);
-                      if (submitError) setSubmitError('');
-                    }}
-                    placeholder="Enter your Student ID (e.g. CS/2026/001)"
-                    className="w-full border border-[#D0D7DE] rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0969DA] bg-[#F6F8FA] focus:bg-white transition-colors"
-                    required
-                  />
-                  <p className="text-[11px] text-[#656D76] mt-1.5">
-                    {indexNumber.trim()
-                      ? 'ID entered — position your face in the oval below to verify 1:1.'
+                <div className="bg-white border border-[#D0D7DE] rounded-xl p-3.5 sm:p-4 shadow-xs space-y-3">
+                  {isOnlineSession && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#EFF6FF] border border-[#0969DA]/25 rounded-lg px-3 py-2 text-xs">
+                      <span className="font-bold text-[#0969DA]">
+                        Online Class Session — GPS Not Required
+                      </span>
+                      {session?.meetingUrl && (
+                        <a
+                          href={session.meetingUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-[#0969DA] underline hover:text-[#0353A4]"
+                        >
+                          Open Meeting Link
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  <div className={requiresPin ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : ''}>
+                    <div>
+                      <label
+                        htmlFor="checkin-index-number"
+                        className="block text-xs font-bold uppercase tracking-wider text-[#1F2328] mb-1.5"
+                      >
+                        Step 1 — Student Index Number
+                      </label>
+                      <input
+                        ref={indexInputRef}
+                        id="checkin-index-number"
+                        type="text"
+                        value={indexNumber}
+                        onChange={(e) => {
+                          setIndexNumber(e.target.value);
+                          if (submitError) setSubmitError('');
+                        }}
+                        placeholder="Enter your Student ID (e.g. CS/2026/001)"
+                        className="w-full border border-[#D0D7DE] rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0969DA] bg-[#F6F8FA] focus:bg-white transition-colors"
+                        required
+                      />
+                    </div>
+
+                    {requiresPin && (
+                      <div>
+                        <label
+                          htmlFor="checkin-attendance-pin"
+                          className="block text-xs font-bold uppercase tracking-wider text-[#1F2328] mb-1.5"
+                        >
+                          Live 6-Digit Class PIN
+                        </label>
+                        <input
+                          id="checkin-attendance-pin"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={attendanceCode}
+                          onChange={(e) => {
+                            setAttendanceCode(e.target.value.replace(/\s+/g, ''));
+                            if (submitError) setSubmitError('');
+                          }}
+                          placeholder="Enter 6-digit PIN from Zoom/Meet"
+                          className="w-full border border-[#D0D7DE] rounded-lg px-3 py-2 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-[#1F883D] bg-[#F6F8FA] focus:bg-white transition-colors"
+                          required
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-[#656D76]">
+                    {isStep1Complete
+                      ? 'Ready — position your face in the oval below and blink once to verify.'
+                      : requiresPin
+                      ? 'Enter your Student Index Number and the 6-digit Live PIN shown on your online class screen to unlock face verification.'
                       : 'Enter your Student Index Number first to activate face verification.'}
                   </p>
                 </div>
@@ -811,8 +878,8 @@ export default function PublicCheckInPage() {
                     </div>
                   )}
 
-                  {/* Lock Overlay when Student hasn't entered Index Number yet */}
-                  {isBiometricActive && cameraStatus === 'ready' && !indexNumber.trim() && (
+                  {/* Lock Overlay when Student hasn't completed Step 1 (Index Number + Live PIN if Online) */}
+                  {isBiometricActive && cameraStatus === 'ready' && !isStep1Complete && (
                     <button
                       type="button"
                       onClick={() => setShowIndexRequiredModal(true)}
@@ -821,9 +888,15 @@ export default function PublicCheckInPage() {
                       <div className="w-12 h-12 rounded-full bg-[#CF222E]/90 text-white flex items-center justify-center mb-3 shadow-lg">
                         <XCircle className="w-6 h-6" />
                       </div>
-                      <p className="text-sm font-bold">Enter Your Index Number First</p>
+                      <p className="text-sm font-bold">
+                        {!indexNumber.trim()
+                          ? 'Enter Your Index Number First'
+                          : 'Enter the 6-Digit Live Class PIN'}
+                      </p>
                       <p className="text-xs text-white/85 mt-1 max-w-xs">
-                        Step 1 is required before scanning your face. Tap here to enter your Student ID.
+                        {!indexNumber.trim()
+                          ? 'Step 1 is required before scanning your face. Tap here to enter your Student ID.'
+                          : 'Enter the 6-digit PIN shared on your online class screen to unlock the camera.'}
                       </p>
                     </button>
                   )}
@@ -876,7 +949,7 @@ export default function PublicCheckInPage() {
                         <div className="text-[11px] text-[#656D76] mt-0.5">
                           {isGeofenceActive && !isWithinGeofence && coords
                             ? `${Math.round(distanceToClassroom ?? 0)}m away from ${session.classroomName} (max ${
-                                session.classroomBoundaries.radiusMeters + 5
+                                (session.classroomBoundaries?.radiusMeters ?? 0) + 5
                               }m)`
                             : 'Hold still for auto-scan, or tap shutter anytime'}
                         </div>
@@ -885,7 +958,7 @@ export default function PublicCheckInPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (!indexNumber.trim()) {
+                          if (!isStep1Complete) {
                             setShowIndexRequiredModal(true);
                             return;
                           }
@@ -903,7 +976,7 @@ export default function PublicCheckInPage() {
                           !session.isActive ||
                           (isGeofenceActive && (locationStatus !== 'ready' || !isWithinGeofence)) ||
                           cameraStatus !== 'ready' ||
-                          (Boolean(indexNumber.trim()) && livenessSupported && !livenessVerified)
+                          (isStep1Complete && livenessSupported && !livenessVerified)
                         }
                         aria-label="Capture selfie and mark attendance"
                         className="neu-shutter shrink-0"
@@ -1021,7 +1094,7 @@ export default function PublicCheckInPage() {
                       <div>
                         <div className="text-xs font-bold text-[#1F2328]">GPS Geofence</div>
                         <div className="text-[11px] text-[#656D76]">
-                          Allowed radius: {session.classroomBoundaries.radiusMeters + 5}m
+                          Allowed radius: {(session.classroomBoundaries?.radiusMeters ?? 0) + 5}m
                         </div>
                       </div>
                     </div>
@@ -1062,7 +1135,7 @@ export default function PublicCheckInPage() {
                           </span>
                         ) : (
                           <span className="text-[#CF222E] font-medium">
-                            {Math.round(distanceToClassroom ?? 0)}m away (Max {session.classroomBoundaries.radiusMeters + 5}m)
+                            {Math.round(distanceToClassroom ?? 0)}m away (Max {(session.classroomBoundaries?.radiusMeters ?? 0) + 5}m)
                           </span>
                         )
                       ) : locationStatus === 'denied' ? (

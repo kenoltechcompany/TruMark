@@ -257,22 +257,28 @@ export class PublicRegistrationService {
     const settings = await this.getPublicSettings();
     const now = new Date();
     const isWithinTime = now >= session.startTime && now <= session.endTime;
+    const isOnline = session.mode === 'ONLINE';
     return {
       id: session.id,
       name: session.name,
+      mode: isOnline ? 'ONLINE' : 'IN_PERSON',
+      meetingUrl: session.meetingUrl || null,
+      requiresAttendanceCode: Boolean(isOnline && session.attendanceCode),
       startTime: session.startTime,
       endTime: session.endTime,
       className: session.class.name,
-      classroomName: session.classroom.name,
-      classroomBoundaries: {
-        gpsLatitude: session.classroom.gpsLatitude,
-        gpsLongitude: session.classroom.gpsLongitude,
-        radiusMeters: session.classroom.radiusMeters,
-      },
+      classroomName: session.classroom?.name || 'Online Class',
+      classroomBoundaries: session.classroom
+        ? {
+            gpsLatitude: session.classroom.gpsLatitude,
+            gpsLongitude: session.classroom.gpsLongitude,
+            radiusMeters: session.classroom.radiusMeters,
+          }
+        : null,
       isLocked: session.isLocked,
       isActive: !session.isLocked && isWithinTime,
       enableBiometricValidation: settings.enableBiometricValidation,
-      enableGeofencing: settings.enableGeofencing,
+      enableGeofencing: isOnline ? false : settings.enableGeofencing,
     };
   }
 
@@ -316,6 +322,7 @@ export class PublicRegistrationService {
           longitude?: number;
           imageBuffer?: Buffer;
           indexNumber?: string;
+          attendanceCode?: string;
         }
       | number,
     longitude?: number,
@@ -343,8 +350,23 @@ export class PublicRegistrationService {
     let student: { id: string; fullName: string; indexNumber: string } | null = null;
     let confidence = 1.0;
 
-    // 2. Geofence validation (enforced independently when enableGeofencing is true)
-    if (settings.enableGeofencing) {
+    // 2. Online Live Class PIN check vs In-Person GPS Geofence check
+    const isOnline = session.mode === 'ONLINE';
+    if (isOnline) {
+      if (session.attendanceCode) {
+        const submittedCode = (options.attendanceCode || '').trim();
+        if (!submittedCode) {
+          throw new BadRequestException(
+            'Please enter the 6-digit Live Class PIN shared on your online class screen.',
+          );
+        }
+        if (submittedCode !== session.attendanceCode.trim()) {
+          throw new BadRequestException(
+            'Incorrect Live Class PIN. Check the 6-digit code shared by your lecturer or course rep.',
+          );
+        }
+      }
+    } else if (settings.enableGeofencing && session.classroom) {
       if (options.latitude == null || options.longitude == null) {
         throw new BadRequestException('GPS coordinates are required for classroom geofence verification.');
       }

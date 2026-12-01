@@ -26,6 +26,7 @@ import {
   IsDateString,
   IsOptional,
   IsBoolean,
+  IsIn,
 } from 'class-validator';
 
 export class UpdateRepSettingsDto {
@@ -83,8 +84,21 @@ export class CreateSessionDto {
   @IsDateString()
   endTime: string;
 
+  @IsOptional()
+  @IsIn(['IN_PERSON', 'ONLINE'])
+  mode?: 'IN_PERSON' | 'ONLINE';
+
+  @IsOptional()
   @IsString()
-  classroomId: string;
+  classroomId?: string;
+
+  @IsOptional()
+  @IsString()
+  meetingUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  attendanceCode?: string;
 }
 
 export class UpdateSessionDto {
@@ -102,8 +116,16 @@ export class UpdateSessionDto {
   endTime?: string;
 
   @IsOptional()
+  @IsIn(['IN_PERSON', 'ONLINE'])
+  mode?: 'IN_PERSON' | 'ONLINE';
+
+  @IsOptional()
   @IsString()
   classroomId?: string;
+
+  @IsOptional()
+  @IsString()
+  meetingUrl?: string;
 }
 
 export class BulkDeleteSessionsDto {

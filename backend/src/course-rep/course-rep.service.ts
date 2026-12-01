@@ -314,11 +314,24 @@ export class CourseRepService {
   /**
    * Creates a new session for the CourseRep's class with double-booking prevention.
    */
+  private generateSixDigitCode(): string {
+    return String(Math.floor(100000 + Math.random() * 900000));
+  }
+
   async createSession(
     repId: string,
-    data: { name: string; startTime: string; endTime: string; classroomId: string },
+    data: {
+      name: string;
+      startTime: string;
+      endTime: string;
+      mode?: 'IN_PERSON' | 'ONLINE';
+      classroomId?: string;
+      meetingUrl?: string;
+      attendanceCode?: string;
+    },
   ) {
     const rep = await this.getRepStudent(repId);
+    const mode = data.mode === 'ONLINE' ? 'ONLINE' : 'IN_PERSON';
 
     const start = new Date(data.startTime);
     const end = new Date(data.endTime);
@@ -326,29 +339,41 @@ export class CourseRepService {
       throw new BadRequestException('startTime must be before endTime.');
     }
 
-    // Classroom double-booking prevention check
-    const overlapping = await this.prisma.session.findFirst({
-      where: {
-        classroomId: data.classroomId,
-        startTime: { lt: end },
-        endTime: { gt: start },
-      },
-      include: { classroom: true, class: true },
-    });
+    if (mode === 'IN_PERSON') {
+      if (!data.classroomId) {
+        throw new BadRequestException('A classroom/venue is required for in-person sessions.');
+      }
+      const overlapping = await this.prisma.session.findFirst({
+        where: {
+          classroomId: data.classroomId,
+          startTime: { lt: end },
+          endTime: { gt: start },
+        },
+        include: { classroom: true, class: true },
+      });
 
-    if (overlapping) {
-      throw new ConflictException(
-        `Classroom "${overlapping.classroom.name}" is already reserved for "${overlapping.name}" (${overlapping.class.name}) during this timeframe.`,
-      );
+      if (overlapping) {
+        throw new ConflictException(
+          `Classroom "${overlapping.classroom?.name || 'Selected Venue'}" is already reserved for "${overlapping.name}" (${overlapping.class.name}) during this timeframe.`,
+        );
+      }
     }
+
+    const attendanceCode =
+      mode === 'ONLINE'
+        ? (data.attendanceCode?.trim() || this.generateSixDigitCode())
+        : null;
 
     return this.prisma.session.create({
       data: {
         name: data.name,
+        mode,
+        meetingUrl: mode === 'ONLINE' ? (data.meetingUrl?.trim() || null) : null,
+        attendanceCode,
         startTime: start,
         endTime: end,
         classId: rep.classId,
-        classroomId: data.classroomId,
+        classroomId: mode === 'ONLINE' ? null : (data.classroomId || null),
       },
       include: { classroom: true },
     });
@@ -378,11 +403,18 @@ export class CourseRepService {
   async updateSession(
     repId: string,
     sessionId: string,
-    data: { name?: string; startTime?: string; endTime?: string; classroomId?: string },
+    data: {
+      name?: string;
+      startTime?: string;
+      endTime?: string;
+      mode?: 'IN_PERSON' | 'ONLINE';
+      classroomId?: string;
+      meetingUrl?: string;
+    },
   ) {
     const existing = await this.getSession(repId, sessionId);
-
-    const targetClassroomId = data.classroomId || existing.classroomId;
+    const targetMode = data.mode || (existing.mode as 'IN_PERSON' | 'ONLINE') || 'IN_PERSON';
+    const targetClassroomId = targetMode === 'ONLINE' ? null : (data.classroomId || existing.classroomId);
     const start = data.startTime ? new Date(data.startTime) : existing.startTime;
     const end = data.endTime ? new Date(data.endTime) : existing.endTime;
 
@@ -390,26 +422,35 @@ export class CourseRepService {
       throw new BadRequestException('startTime must be before endTime.');
     }
 
-    // Check double-booking excluding this session
-    const overlapping = await this.prisma.session.findFirst({
-      where: {
-        id: { not: sessionId },
-        classroomId: targetClassroomId,
-        startTime: { lt: end },
-        endTime: { gt: start },
-      },
-      include: { classroom: true },
-    });
+    if (targetMode === 'IN_PERSON' && targetClassroomId) {
+      const overlapping = await this.prisma.session.findFirst({
+        where: {
+          id: { not: sessionId },
+          classroomId: targetClassroomId,
+          startTime: { lt: end },
+          endTime: { gt: start },
+        },
+        include: { classroom: true },
+      });
 
-    if (overlapping) {
-      throw new ConflictException(
-        `Classroom "${overlapping.classroom.name}" is already reserved for another session during this timeframe.`,
-      );
+      if (overlapping) {
+        throw new ConflictException(
+          `Classroom "${overlapping.classroom?.name || 'Selected Venue'}" is already reserved for another session during this timeframe.`,
+        );
+      }
     }
 
-    const updateData: any = {};
+    const updateData: any = { mode: targetMode };
     if (data.name) updateData.name = data.name;
-    if (data.classroomId) updateData.classroomId = data.classroomId;
+    if (targetMode === 'ONLINE') {
+      updateData.classroomId = null;
+      if (data.meetingUrl !== undefined) updateData.meetingUrl = data.meetingUrl.trim() || null;
+      if (!existing.attendanceCode) updateData.attendanceCode = this.generateSixDigitCode();
+    } else {
+      if (data.classroomId) updateData.classroomId = data.classroomId;
+      updateData.meetingUrl = null;
+      updateData.attendanceCode = null;
+    }
     if (data.startTime) updateData.startTime = start;
     if (data.endTime) updateData.endTime = end;
 
@@ -417,6 +458,19 @@ export class CourseRepService {
       where: { id: sessionId },
       data: updateData,
       include: { classroom: true },
+    });
+  }
+
+  async rotateAttendanceCode(repId: string, sessionId: string) {
+    const existing = await this.getSession(repId, sessionId);
+    if (existing.mode !== 'ONLINE') {
+      throw new BadRequestException('Live Attendance PIN is only available for online sessions.');
+    }
+    const newCode = this.generateSixDigitCode();
+    return this.prisma.session.update({
+      where: { id: sessionId },
+      data: { attendanceCode: newCode },
+      select: { id: true, attendanceCode: true },
     });
   }
 
