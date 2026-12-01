@@ -293,6 +293,14 @@ export class CourseRepController {
     return this.courseRepService.toggleSessionLock(req.user.id, sessionId);
   }
 
+  @Patch('sessions/:sessionId/rotate-code')
+  rotateAttendanceCode(
+    @Req() req: any,
+    @Param('sessionId') sessionId: string,
+  ) {
+    return this.courseRepService.rotateAttendanceCode(req.user.id, sessionId);
+  }
+
   @Post('my-class/sync')
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   syncToAzure(@Req() req: any) {
