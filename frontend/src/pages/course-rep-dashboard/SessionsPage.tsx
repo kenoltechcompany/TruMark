@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import apiClient from '../../api/client';
 import DataTable from '../../components/DataTable';
+import ZoomAttendanceCheck from '../../components/ZoomAttendanceCheck';
 
 interface Classroom {
   id: string;
@@ -686,6 +687,19 @@ export default function SessionsPage() {
               </div>
             </div>
 
+            {sessions.find((x) => x.id === selectedSession)?.mode === 'ONLINE' && (
+              <ZoomAttendanceCheck
+                presentRecords={attendance}
+                roster={myClass?.students ?? []}
+                busy={deleteAttendanceMutation.isPending || manualAttendanceMutation.isPending}
+                onRemoveRecord={(recordId) =>
+                  deleteAttendanceMutation.mutate({ sessionId: selectedSession, recordId })
+                }
+                onMarkPresent={(studentId) =>
+                  manualAttendanceMutation.mutate({ sessionId: selectedSession, studentId })
+                }
+              />
+            )}
             {/* Attendance Tabs: Selective Neumorphic Segmented Track */}
             <div className="mb-4">
               <div
@@ -831,6 +845,8 @@ export default function SessionsPage() {
         <QrCodeModal
           session={qrModalSession}
           onClose={() => setQrModalSession(null)}
+          onRotateCode={() => rotateCodeMutation.mutate(qrModalSession.id)}
+          isRotating={rotateCodeMutation.isPending}
         />
       )}
 
