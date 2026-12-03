@@ -383,24 +383,39 @@ export default function SessionsPage() {
                   required
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#1F2328] mb-1.5">
-                  Classroom / Lecture Hall
-                </label>
-                <select
-                  value={classroomId}
-                  onChange={(e) => setClassroomId(e.target.value)}
-                  className="border border-[#D0D7DE] rounded-lg px-3.5 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-[#0969DA]"
-                  required
-                >
-                  <option value="">Select a classroom...</option>
-                  {classrooms.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {mode === 'IN_PERSON' ? (
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F2328] mb-1.5">
+                    Classroom / Lecture Hall
+                  </label>
+                  <select
+                    value={classroomId}
+                    onChange={(e) => setClassroomId(e.target.value)}
+                    className="border border-[#D0D7DE] rounded-lg px-3.5 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-[#0969DA]"
+                    required
+                  >
+                    <option value="">Select a classroom...</option>
+                    {classrooms.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-[#1F2328] mb-1.5">
+                    Meeting Link (Optional - Zoom / Meet / Teams)
+                  </label>
+                  <input
+                    type="url"
+                    value={meetingUrl}
+                    onChange={(e) => setMeetingUrl(e.target.value)}
+                    placeholder="https://zoom.us/j/..."
+                    className="border border-[#D0D7DE] rounded-lg px-3.5 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-[#0969DA]"
+                  />
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -461,12 +476,25 @@ export default function SessionsPage() {
             },
             {
               key: 'classroom',
-              header: 'Classroom',
-              render: (item) => (
-                <span className="text-xs font-medium text-[#1F2328]">
-                  {item.classroom?.name || '-'}
-                </span>
-              ),
+              header: 'Venue / Mode',
+              render: (item) =>
+                item.mode === 'ONLINE' ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-[#EFF6FF] text-[#0969DA] border border-[#0969DA]/30 px-2 py-0.5 rounded-full">
+                      <Globe className="w-3 h-3" />
+                      Online
+                    </span>
+                    {item.attendanceCode && (
+                      <span className="font-mono text-[11px] font-bold bg-[#E6F6EC] text-[#1F883D] border border-[#34D058]/50 px-2 py-0.5 rounded-md">
+                        PIN: {item.attendanceCode}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-xs font-medium text-[#1F2328]">
+                    {item.classroom?.name || '-'}
+                  </span>
+                ),
             },
             {
               key: 'startTime',
