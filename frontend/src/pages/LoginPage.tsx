@@ -31,20 +31,22 @@ export default function LoginPage() {
     setError('');
     setSubmitting(true);
     try {
-      await login(username, password);
-      const token = localStorage.getItem('token');
-      if (token) {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        if (payload.role === 'COURSE_REP') {
-          navigate('/course-rep-dashboard');
-        } else {
-          navigate('/course-reps');
-        }
+      const role = await login(username, password);
+      if (role === 'COURSE_REP') {
+        navigate('/course-rep-dashboard');
       } else {
         navigate('/course-reps');
       }
-    } catch {
-      setError('Invalid username or password. Please check your credentials and try again.');
+    } catch (err: any) {
+      if (err?.response?.status === 429) {
+        setError('Too many login attempts. Please wait 1 minute and try again.');
+      } else if (err?.response?.data?.message) {
+        setError(String(err.response.data.message));
+      } else if (!err?.response) {
+        setError('Cannot reach the server right now (it may be waking up). Please try again in a few seconds.');
+      } else {
+        setError('Invalid username or password. Please check your credentials and try again.');
+      }
     } finally {
       setSubmitting(false);
     }

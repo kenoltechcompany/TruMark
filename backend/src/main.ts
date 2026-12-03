@@ -49,7 +49,7 @@ async function bootstrap() {
       ];
 
   const trustedPlatformPattern =
-    /^https:\/\/[a-z0-9-]+\.(vercel\.app|netlify\.app|onrender\.com)$/i;
+    /^https:\/\/[a-z0-9.-]+\.(vercel\.app|netlify\.app|onrender\.com)$/i;
   const localhostPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
   app.enableCors({

@@ -21,11 +21,11 @@ export class AuthService {
    * Returns a signed JWT.
    */
   async login(identifier: string, password: string): Promise<{ accessToken: string; role: 'ADMIN' | 'COURSE_REP'; user: any }> {
-    const trimmed = identifier.trim();
+    const trimmed = identifier.trim().replace(/^@/, '');
 
     // 1. Try Admin lookup
-    const admin = await this.prisma.admin.findUnique({
-      where: { username: trimmed },
+    const admin = await this.prisma.admin.findFirst({
+      where: { username: { equals: trimmed, mode: 'insensitive' } },
     });
 
     if (admin) {
@@ -49,7 +49,10 @@ export class AuthService {
     const studentRep = await this.prisma.student.findFirst({
       where: {
         isCourseRep: true,
-        OR: [{ username: trimmed }, { email: trimmed }],
+        OR: [
+          { username: { equals: trimmed, mode: 'insensitive' } },
+          { email: { equals: trimmed, mode: 'insensitive' } },
+        ],
       },
       include: {
         class: { select: { id: true, name: true } },

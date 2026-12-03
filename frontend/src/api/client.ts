@@ -23,13 +23,17 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// Redirect to login on 401
+// Redirect to login on 401 (except during login attempts themselves so error messages stay visible)
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const reqUrl: string = error.config?.url || '';
+    const isLoginAttempt = reqUrl.includes('/auth/login');
+    if (error.response?.status === 401 && !isLoginAttempt) {
       localStorage.removeItem('token');
-      window.location.href = '/login';
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   },

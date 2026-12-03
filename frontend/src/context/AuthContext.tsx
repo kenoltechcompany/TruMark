@@ -9,7 +9,7 @@ interface AuthContextValue {
   /** The CourseRep's assigned classId, if role is COURSE_REP */
   classId: string | null;
   username: string | null;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<'ADMIN' | 'COURSE_REP'>;
   logout: () => void;
 }
 
@@ -58,10 +58,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const username = decoded?.username ?? null;
   const isAuthenticated = Boolean(token && decoded);
 
-  const login = async (usernameInput: string, password: string) => {
+  const login = async (usernameInput: string, password: string): Promise<'ADMIN' | 'COURSE_REP'> => {
     const { data } = await apiClient.post('/auth/login', { username: usernameInput, password });
     localStorage.setItem('token', data.accessToken);
     setToken(data.accessToken);
+    return data.role;
   };
 
   const logout = () => {
